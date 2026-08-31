@@ -35,7 +35,7 @@ for patch in patches:
         for line in f.readlines():
             if not line.startswith('Subject: [PATCH'):
                 continue
-            msg = re.split('^Subject: \[PATCH[0-9/ ]*\] ', line, maxsplit=1)[1][:-1]
+            msg = re.split(r'^Subject: \[PATCH[0-9/ ]*\] ', line, maxsplit=1)[1][:-1]
             patch_infos[msg] = patch
 
 for msg, patch in patch_infos.items():
