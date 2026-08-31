@@ -113,10 +113,13 @@ def pr_get_merging_sha(issuepr):
         # Find the event in which the PR was merged
         if e.event != 'merged':
             continue
+        print_debug(f'found event {e.event} for PR {issuepr.number}')
         if not e.commit_id or not e.commit_url:
-            raise AssertionError('PR {} was merged but no commit was associated!?'.format(issuepr.number))
+            print('\nWARNING: PR {} was {} but no commit was associated!?'.format(issuepr.number, e.event))
+            continue
         if not e.commit_url.startswith('https://api.github.com/repos/mesonbuild/meson/commits/'):
-            raise AssertionError('Merged event for PR {} has a url to a different repo: {!r}'.format(issuepr.number, e.commit_url))
+            print_debug('skipping merged event for PR {} with url to a different repo: {!r}'.format(issuepr.number, e.commit_url))
+            continue
         return e.commit_id
     raise AssertionError('PR {} is not merged, double-check'.format(issuepr.number))
 
