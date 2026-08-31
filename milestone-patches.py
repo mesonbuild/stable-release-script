@@ -200,17 +200,20 @@ print_step("Fetching issue list for milestone {} ...".format(m.title))
 
 issues = {}
 pulls = {}
+all_merged = True
 for issue in repo.get_issues(milestone=m, state="closed"):
     if issue.pull_request:
         print_progress(f'found PR {issue.number}')
         as_pr = issue.as_pull_request()
         if not as_pr.merged:
             print('\nPull request {} was closed, not merged. Remove it from the milestone.'.format(as_pr.html_url))
-            exit(1)
+            all_merged = False
         pulls[issue.closed_at] = issue
     else:
         print_progress(f'found issue {issue.number}')
         issues[issue.closed_at] = issue
+if not all_merged:
+    exit(1)
 
 print("found {} closed issues and {} merged pull-requests".format(len(issues), len(pulls)))
 os.makedirs('patches', exist_ok=True)
