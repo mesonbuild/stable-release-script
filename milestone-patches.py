@@ -55,6 +55,18 @@ def print_debug(*args, **kwargs):
     if options.debug:
         print(*args, **kwargs)
 
+def print_step(*args, **kwargs):
+    if options.debug:
+        print(*args, **kwargs)
+    else:
+        print(*args, **kwargs, end='', flush=True)
+
+def print_progress(*args, **kwargs):
+    if options.debug:
+        print(*args, **kwargs)
+    else:
+        print('.', end='', flush=True)
+
 def issue_get_closing_sha(issue):
     '''
     Github's API does not give us a way to find the PR or commit that closed an
@@ -143,19 +155,20 @@ def pr_get_repo_shas(issuepr, repo):
     return repo_shas
 
 def verify_issue_fixes_are_milestoned(repo, issues, pulls):
-    print("Fetching issues on the milestone ...", end="", flush=True)
+    print_step("Fetching issues on the milestone ...")
     shas = {}
     for issuepr in pulls:
-        print('.', end='', flush=True)
+        print_progress(f'found PR {issuepr.number}')
         for sha in pr_get_repo_shas(issuepr, repo):
             if sha in shas:
                 raise AssertionError('Tried to add commit {} from PR {!r}, but already have the same commit from PR {!r}'.format(sha, issuepr, shas[sha]))
             shas[sha] = issuepr
-    print(" done.", flush=True);
+    if not options.debug:
+        print(" done.", flush=True)
 
-    print("Verifying that all issues have an associated pull request ...", end="", flush=True)
+    print_step("Verifying that all issues have an associated pull request ...")
     for issue in issues:
-        print('.', end='', flush=True)
+        print_progress(f'checking PR for issue {issue.number}')
         sha = None
         try:
             sha = issue_get_closing_sha(issue)
@@ -166,7 +179,8 @@ def verify_issue_fixes_are_milestoned(repo, issues, pulls):
             continue
         if sha not in shas:
             print('WARNING: Could not find a PR that closed issue {!r} ({}'.format(issue, sha))
-    print(" done.", flush=True);
+    if not options.debug:
+        print(" done.", flush=True)
 
     for sha, issuepr in shas.items():
         print_debug(sha, issuepr)
@@ -179,19 +193,20 @@ repo = g.get_repo(config['repo'])
 # Milestone number for stable release
 m = repo.get_milestone(options.milestone)
 
-print("Fetching issue list for milestone {} ...".format(m.title), end="", flush=True)
+print_step("Fetching issue list for milestone {} ...".format(m.title))
 
 issues = {}
 pulls = {}
 for issue in repo.get_issues(milestone=m, state="closed"):
-    print('.', end='')
     if issue.pull_request:
+        print_progress(f'found PR {issue.number}')
         as_pr = issue.as_pull_request()
         if not as_pr.merged:
             print('\nPull request {} was closed, not merged. Remove it from the milestone.'.format(as_pr.html_url))
             exit(1)
         pulls[issue.closed_at] = issue
     else:
+        print_progress(f'found issue {issue.number}')
         issues[issue.closed_at] = issue
 
 print("found {} closed issues and {} merged pull-requests".format(len(issues), len(pulls)))
@@ -233,7 +248,7 @@ for d, issuepr in pulls.items():
         print("{} already exists, skipping".format(fname))
         continue
     # Fetch the patch if required
-    print("Fetching patch for PR #{} ...".format(issuepr.number), end="", flush=True)
+    print_step("Fetching patch for PR #{} ...".format(issuepr.number))
     shas = pr_get_repo_shas(issuepr, repo)
     patch = pr_to_patch(shas)
     if not patch:
