@@ -37,6 +37,8 @@ parser.add_argument('milestone', type=int,
                     help='Github milestone number')
 parser.add_argument('--no-verify', '-n', default=False, action='store_true',
                     help='Don\'t verify that all issues have their fixes milestoned')
+parser.add_argument('--allow-closed-prs', default=False, action='store_true',
+                    help='Proceed even with closed pull requests')
 parser.add_argument('--ignore-issues', action=CommaSeparatedList, default=[],
                     help='Don\'t verify this comma-separated list of issues')
 parser.add_argument('--debug', '-d', default=False, action='store_true',
@@ -109,19 +111,29 @@ def pr_get_merging_sha(issuepr):
     rebased, this will be the latest commit SHA in that series, and if it was
     squashed, this is that commit SHA.
     '''
+    references = []
     for e in issuepr.get_events():
         # Find the event in which the PR was merged
-        if e.event != 'merged':
+        if e.event != 'merged' and e.event != 'closed' and e.event != 'referenced':
             continue
         print_debug(f'found event {e.event} for PR {issuepr.number}')
         if not e.commit_id or not e.commit_url:
             print('\nWARNING: PR {} was {} but no commit was associated!?'.format(issuepr.number, e.event))
             continue
         if not e.commit_url.startswith('https://api.github.com/repos/mesonbuild/meson/commits/'):
-            print_debug('skipping merged event for PR {} with url to a different repo: {!r}'.format(issuepr.number, e.commit_url))
+            print_debug('skipping {} event for PR {} with url to a different repo: {!r}'.format(e.event, issuepr.number, e.commit_url))
             continue
-        return e.commit_id
-    raise AssertionError('PR {} is not merged, double-check'.format(issuepr.number))
+        if e.event == 'merged':
+            return e.commit_id
+        references.append(e.commit_id)
+    references = list(dict.fromkeys(references))
+    if not references:
+        raise AssertionError('PR {} is not merged, double-check'.format(issuepr.number))
+    if len(references) > 1:
+        print(f'\nmore than one commit for PR {issuepr.number}, backport it by hand')
+        exit(1)
+    print(f'\nWARNING: falling back to references for PR {issuepr.number}')
+    return references[0]
 
 def pr_get_repo_shas(issuepr, repo):
     # Fetch and store the commits in the PR
@@ -144,14 +156,18 @@ def pr_get_repo_shas(issuepr, repo):
     # the repo to find the list of actual commit SHAs that went into the
     # repository
     repo_shas = []
-    for c in repo.get_commits(top_sha)[:pr.commits]:
-        key = (c.commit.author.date, c.commit.message)
-        if key not in pr_shas:
-            print('WARNING: Could not find commit {!r} from PR {!r} -- squashed?'.format(c.commit.message, issuepr))
-        repo_shas.append(c.sha)
+    if pr.merged:
+        for c in repo.get_commits(top_sha)[:pr.commits]:
+            key = (c.commit.author.date, c.commit.message)
+            if key not in pr_shas:
+                print('WARNING: Could not find commit {!r} from PR {!r} -- squashed?'.format(c.commit.message, issuepr))
+            repo_shas.append(c.sha)
     if not repo_shas:
-        print_debug('{!r} was squashed'.format(issuepr))
-        # None of the commits could be found, it's probably a squashed commit. Return it.
+        if not pr.merged:
+            print_debug('{!r} was merged manually'.format(issuepr))
+        else:
+            # None of the commits could be found, it's probably a squashed commit. Return it.
+            print_debug('{!r} was squashed'.format(issuepr))
         return [top_sha]
     if top_sha == merge_sha:
         print_debug('{!r} was rebased + merged'.format(issuepr))
@@ -206,13 +222,14 @@ for issue in repo.get_issues(milestone=m, state="closed"):
         print_progress(f'found PR {issue.number}')
         as_pr = issue.as_pull_request()
         if not as_pr.merged:
-            print('\nPull request {} was closed, not merged. Remove it from the milestone.'.format(as_pr.html_url))
+            print('\nPull request {} was closed, not merged.'.format(as_pr.html_url))
             all_merged = False
         pulls[issue.closed_at] = issue
     else:
         print_progress(f'found issue {issue.number}')
         issues[issue.closed_at] = issue
-if not all_merged:
+if not all_merged and not options.allow_closed_prs:
+    print('Remove them from milestone or pass --allow-closed-prs')
     exit(1)
 
 print("found {} closed issues and {} merged pull-requests".format(len(issues), len(pulls)))
